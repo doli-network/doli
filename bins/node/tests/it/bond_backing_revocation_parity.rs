@@ -385,7 +385,10 @@ async fn bond_backing_revocation_writer() {
             line.push_str(&format!(
                 " install_{arm}_{sh}_result={} install_{arm}_{sh}_follow={follow} \
                  install_{arm}_{sh}_tip={} install_{arm}_{sh}_root={} install_{arm}_{sh}_a_state={}",
-                if res.is_ok() { "ok".into() } else { res.unwrap_err().replace(' ', "_") },
+                match &res {
+                    Ok(_) => "ok".to_string(),
+                    Err(e) => e.replace(' ', "_"),
+                },
                 z.best().await.0,
                 root_now(&z).await,
                 a_state(&*z.node.producer_set.read().await)

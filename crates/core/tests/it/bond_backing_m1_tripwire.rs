@@ -131,3 +131,22 @@ fn devnet_and_testnet_frozen_until_pinned() {
         u64::MAX
     );
 }
+
+#[test]
+fn pin_comment_names_no_incident() {
+    // covers: defaults.rs — the mainnet bond-backing pin comment states the
+    // rule and the value only.
+    let src = include_str!("../../src/network_params/defaults.rs");
+    let start = src
+        .find("// Bond-backing gate: declared bond_count")
+        .expect("pin comment present");
+    let end = src[start..]
+        .find("bond_backing_activation_height: 1_065_240,")
+        .expect("pin value present")
+        + start;
+    let block = &src[start..end];
+    assert!(
+        !block.contains(concat!("INC", "-I-")),
+        "the mainnet bond-backing pin comment must not name an incident:\n{block}"
+    );
+}

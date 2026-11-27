@@ -315,7 +315,7 @@ impl NetworkParams {
                 // boundary), chosen by the owner ahead of the tip; it engages
                 // forward-only. The correction changes the ProducerSet state root
                 // at that boundary, so every producer must run the release before
-                // this height. IMMUTABLE once crossed (INC-I-054).
+                // this height. IMMUTABLE once crossed.
                 bond_backing_activation_height: 1_065_240,
 
                 // INC-I-172 M2 maintainer trust-root derivation. Gates the
