@@ -35,6 +35,7 @@ mod bond_backing_paths_rig;
 mod bond_backing_readers;
 mod bond_backing_readers_exit;
 mod bond_backing_readers_install;
+mod bond_backing_revocation_parity;
 mod bond_backing_state_unavailable;
 mod bond_backing_zero_reward;
 mod clock_hold;
