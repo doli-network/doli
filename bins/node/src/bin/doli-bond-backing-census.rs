@@ -20,7 +20,9 @@ const EXIT_NOT_ALLOWED: i32 = 3;
 
 /// List producer records not backed by their Bond UTXOs (read-only).
 ///
-/// Exit code: 0 none listed or all allowed, 3 a listed key is not allowed, 1 error.
+/// Exit code: 0 no blocking row, 3 a blocking row, 1 error. A row blocks when
+/// its status can hold weight (Active, Unbonding), its stored bond_amount or
+/// bond_count is above its Bond UTXOs, and its key is not allowed.
 #[derive(Parser)]
 #[command(name = "doli-bond-backing-census", version)]
 struct Args {
@@ -71,9 +73,10 @@ impl Drop for Scratch {
     }
 }
 
-/// Prints one `MISMATCH` line per differing record (sorted by key), then
-/// `height= hash= producers= listed= not_allowed=`. Returns 0 when every
-/// listed key is in `allowed_keys`, 3 otherwise; read errors are `Err`.
+/// Prints one `MISMATCH` line per differing record (sorted by key); a row that
+/// cannot block ends with ` ignored: <reason>`. Then
+/// `height= hash= producers= listed= not_allowed= ignored= blocking=`.
+/// Returns 3 when `blocking` > 0, 0 otherwise; read errors are `Err`.
 fn census(data_dir: &Path, allowed_keys: Option<&Path>) -> Result<i32> {
     let allowed = match allowed_keys {
         Some(p) => read_allowed(p)?,
@@ -97,6 +100,7 @@ fn census(data_dir: &Path, allowed_keys: Option<&Path>) -> Result<i32> {
 
     let mut out = std::io::stdout().lock();
     let (mut listed, mut not_allowed) = (0usize, 0usize);
+    let (mut ignored, mut blocking) = (0usize, 0usize);
     for p in &records {
         let bonds: Vec<u64> = db
             .get_utxos_by_pubkey(&bond_owner(&p.public_key))
@@ -119,11 +123,24 @@ fn census(data_dir: &Path, allowed_keys: Option<&Path>) -> Result<i32> {
         if !ok {
             not_allowed += 1;
         }
+        let above = p.bond_amount > value || p.bond_count as usize > bonds.len();
+        let ignore = if !can_hold_weight(&p.status) {
+            Some(" ignored: status cannot hold weight")
+        } else if !above {
+            Some(" ignored: not credited above backing")
+        } else {
+            None
+        };
+        match ignore {
+            Some(_) => ignored += 1,
+            None if !ok => blocking += 1,
+            None => {}
+        }
         writeln!(
             out,
             "MISMATCH key={} differs={differs} status={} bond_count={} bond_amount={} \
              bond_outputs={} bond_value={} withdrawal_pending_count={} delegated_to={} \
-             delegated_bonds={} received_delegations={} pending_updates={} allowed={}",
+             delegated_bonds={} received_delegations={} pending_updates={} allowed={}{}",
             p.public_key.to_hex(),
             status_name(&p.status),
             p.bond_count,
@@ -137,21 +154,27 @@ fn census(data_dir: &Path, allowed_keys: Option<&Path>) -> Result<i32> {
             p.received_delegations.len(),
             ps.pending_updates_for(&p.public_key).len(),
             if ok { "yes" } else { "no" },
+            ignore.unwrap_or(""),
         )?;
     }
     writeln!(
         out,
-        "height={} hash={} producers={} listed={listed} not_allowed={not_allowed}",
+        "height={} hash={} producers={} listed={listed} not_allowed={not_allowed} \
+         ignored={ignored} blocking={blocking}",
         cs.best_height,
         cs.best_hash.to_hex(),
         records.len()
     )?;
     out.flush()?;
-    Ok(if not_allowed == 0 {
-        0
-    } else {
-        EXIT_NOT_ALLOWED
-    })
+    Ok(if blocking == 0 { 0 } else { EXIT_NOT_ALLOWED })
+}
+
+/// True for the statuses that can hold weight (scheduler, producer list,
+/// rewards, fork choice all gate on `ProducerInfo::is_active`). A Slashed or
+/// Exited record holds none and never returns to Active: re-registration of
+/// an Exited key replaces the record.
+fn can_hold_weight(s: &ProducerStatus) -> bool {
+    matches!(s, ProducerStatus::Active | ProducerStatus::Unbonding { .. })
 }
 
 /// Hex producer keys, one per line; blank lines and `#` comments are skipped.
