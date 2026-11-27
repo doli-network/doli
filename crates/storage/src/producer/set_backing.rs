@@ -1,6 +1,6 @@
 //! ProducerSet bond backing: the epoch-boundary correction and its install check.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crypto::hash::{hash as crypto_hash, hash_with_domain};
 use crypto::{Hash, PublicKey, ADDRESS_DOMAIN};
@@ -27,7 +27,9 @@ impl ProducerSet {
     ///   `delegated_to` and its whole delegatee entry, as revoke does, so the
     ///   result does not depend on whether unbonding ran first.
     ///
-    /// A record that reaches 0 stays in the set (weight 0). Records are visited
+    /// A record at 0 bonds stays in the set and has every received delegation
+    /// revoked as `revoke_delegation` does (delegator: `delegated_to = None`,
+    /// `delegated_bonds = 0`), so its weight is 0. Records are visited
     /// in key order. Idempotent. Returns the number of records changed.
     pub fn clamp_bond_counts_to_locked(&mut self, bond_unit: u64) -> u64 {
         if bond_unit == 0 {
@@ -37,6 +39,7 @@ impl ProducerSet {
         keys.sort();
         let mut adjusted = 0u64;
         let mut cuts: Vec<(PublicKey, Hash, u32, bool)> = Vec::new();
+        let mut lowered: HashSet<Hash> = HashSet::new();
         for key in &keys {
             let Some(info) = self.producers.get_mut(key) else {
                 continue;
@@ -71,6 +74,7 @@ impl ProducerSet {
             }
             if changed {
                 adjusted += 1;
+                lowered.insert(*key);
             }
         }
         for (delegatee, delegator_hash, cut, cleared) in cuts {
@@ -87,6 +91,30 @@ impl ProducerSet {
                     target.received_delegations.remove(pos);
                 } else {
                     target.received_delegations[pos].1 = left;
+                }
+            }
+        }
+        let mut revokes: Vec<(Hash, PublicKey)> = Vec::new();
+        for key in &keys {
+            let Some(info) = self.producers.get_mut(key) else {
+                continue;
+            };
+            if info.bond_count != 0 || info.received_delegations.is_empty() {
+                continue;
+            }
+            let delegatee = info.public_key;
+            for (delegator, _) in std::mem::take(&mut info.received_delegations) {
+                revokes.push((delegator, delegatee));
+            }
+            if lowered.insert(*key) {
+                adjusted += 1;
+            }
+        }
+        for (delegator, delegatee) in revokes {
+            if let Some(d) = self.producers.get_mut(&delegator) {
+                if d.delegated_to == Some(delegatee) {
+                    d.delegated_to = None;
+                    d.delegated_bonds = 0;
                 }
             }
         }

@@ -253,3 +253,105 @@ fn bond_backing_clamp_commutes_with_unbonding() {
         dr.is_some()
     );
 }
+
+// OUTPUT CONTRACT (set_backing, 0-bond delegatee): fn ProducerSet::clamp_bond_counts_to_locked
+//   O2: 0-bond record received_delegations + weight; each delegator delegated_to /
+//       delegated_bonds / bond_count / weight.
+//   PATHS: P6 record lowered to 0 while it holds received delegations
+//          | P7 a delegation to a 0-bond record flushed at a later boundary
+//          | P8 P6 while one delegator completes unbonding at the same boundary
+//   MATRIX: P6 x O2 -> clamp_zero_record_drops_received_delegations
+//           P7 x O2 -> clamp_revokes_delegation_to_zero_record_each_boundary
+//           P8 x O2 serialized set, both orders -> clamp_zero_delegatee_commutes_with_unbonding
+
+// H-2 (Must) — Decision: a failure means a record with 0 bonds keeps weight from bonds
+// it received, so it stays scheduled and paid; or a delegator loses its own bonds.
+#[test]
+fn bond_backing_clamp_zero_record_drops_received_delegations() {
+    let mut s = ProducerSet::new();
+    let z = add(&mut s, 0x71, UNIT, 3000);
+    let d = add(&mut s, 0x72, 4 * UNIT, 4);
+    s.delegate_bonds(&d, &z, 1).expect("FIXTURE: D -> Z");
+    s.get_by_pubkey_mut(&z).expect("Z").bond_amount = 0;
+    s.clamp_bond_counts_to_locked(UNIT);
+    let zi = s.get_by_pubkey(&z).expect("Z");
+    let di = s.get_by_pubkey(&d).expect("D");
+    let got = (
+        zi.bond_count,
+        received_total(&s, &z),
+        weight(&s, &z),
+        di.delegated_to.is_some(),
+        di.delegated_bonds,
+        di.bond_count,
+        weight(&s, &d),
+    );
+    println!("BOND_BACKING_METRIC zero_delegatee (Z.count, Z.recv, Z.weight, D.to, D.delegated, D.count, D.weight)={got:?}");
+    assert_eq!(
+        got,
+        (0, 0, 0, false, 0, 4, 4),
+        "a 0-bond record holds no received bonds; its delegator keeps its own 4"
+    );
+}
+
+// H-2 (Must) — Decision: a failure means a delegation to a 0-bond record that is flushed
+// at a later boundary survives that boundary's correction.
+#[test]
+fn bond_backing_clamp_revokes_delegation_to_zero_record_each_boundary() {
+    let mut s = ProducerSet::new();
+    let z = add(&mut s, 0x73, UNIT - 1, 5);
+    let d = add(&mut s, 0x74, 2 * UNIT, 2);
+    s.clamp_bond_counts_to_locked(UNIT);
+    assert_eq!(s.get_by_pubkey(&z).unwrap().bond_count, 0, "PRECONDITION");
+    s.delegate_bonds(&d, &z, 1)
+        .expect("FIXTURE: later delegation to Z");
+    assert_eq!(weight(&s, &z), 1, "PRECONDITION: Z weight from D");
+    let adjusted = s.clamp_bond_counts_to_locked(UNIT);
+    let di = s.get_by_pubkey(&d).expect("D");
+    let got = (
+        adjusted,
+        weight(&s, &z),
+        di.delegated_to.is_some(),
+        di.delegated_bonds,
+        weight(&s, &d),
+    );
+    println!("BOND_BACKING_METRIC zero_delegatee_later (adjusted, Z.weight, D.to, D.delegated, D.weight)={got:?}");
+    assert_eq!(
+        got,
+        (1, 0, false, 0, 2),
+        "revoked again at the later boundary"
+    );
+}
+
+// H-2 (Must) — Decision: a failure means the live order (unbonding, then correction) and
+// the rebuild order (correction, unbonding, correction) differ for a 0-bond delegatee.
+#[test]
+fn bond_backing_clamp_zero_delegatee_commutes_with_unbonding() {
+    let period = doli_core::consensus::UNBONDING_PERIOD;
+    let exit_at = 1000u64;
+    let boundary = exit_at + period;
+    let mut s = ProducerSet::new();
+    let z = add(&mut s, 0x75, UNIT, 3000);
+    let d = add(&mut s, 0x76, 2 * UNIT, 2);
+    let e = add(&mut s, 0x77, UNIT, 1);
+    s.delegate_bonds(&d, &z, 1).expect("FIXTURE: D -> Z");
+    s.delegate_bonds(&e, &z, 1).expect("FIXTURE: E -> Z");
+    s.request_exit(&e, exit_at).expect("FIXTURE: E exits");
+    s.get_by_pubkey_mut(&z).expect("Z").bond_amount = 0;
+
+    let mut live = s.clone();
+    live.process_unbonding(boundary, period);
+    live.clamp_bond_counts_to_locked(UNIT);
+
+    let mut rebuild = s.clone();
+    rebuild.clamp_bond_counts_to_locked(UNIT);
+    rebuild.process_unbonding(boundary, period);
+    rebuild.clamp_bond_counts_to_locked(UNIT);
+
+    let z_w = (weight(&live, &z), weight(&rebuild, &z));
+    println!("BOND_BACKING_METRIC zero_delegatee_commute Z.weight(live, rebuild)={z_w:?}");
+    assert!(
+        live.serialize_canonical() == rebuild.serialize_canonical(),
+        "correction and unbonding must commute for a 0-bond delegatee"
+    );
+    assert_eq!(z_w, (0, 0), "Z keeps no received weight on either order");
+}
