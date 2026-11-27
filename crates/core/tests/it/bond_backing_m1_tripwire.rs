@@ -71,16 +71,51 @@ fn both_flush_paths_run_the_clamp() {
 #[test]
 fn mainnet_gate_is_pinned_and_immutable() {
     // IMMUTABLE once crossed (INC-I-054): this value must never move once the
-    // chain passes it. Chosen as an epoch boundary (2921 * 360) ~48 h ahead of
-    // the tip at fix time.
+    // chain passes it. Chosen as an epoch boundary (2959 * 360). An env
+    // override never changes it on mainnet (`mainnet_gate_ignores_env_override`).
     let p = Network::Mainnet.params();
     assert_eq!(
-        p.bond_backing_activation_height, 1_051_560,
+        p.bond_backing_activation_height, 1_065_240,
         "mainnet bond_backing_activation_height pin changed — if the chain has \
          not yet crossed it this is a deliberate re-pin; if it has, this is a \
          forbidden move of consensus history"
     );
-    assert_eq!(1_051_560 % 360, 0, "gate must land on an epoch boundary");
+    assert_eq!(1_065_240 % 360, 0, "gate must land on an epoch boundary");
+}
+
+#[test]
+fn mainnet_gate_ignores_env_override() {
+    // The env loader honors DOLI_BOND_BACKING_ACTIVATION_HEIGHT on devnet and
+    // testnet only; mainnet keeps the pinned default.
+    // Params are cached per process, so the env value is set in a child.
+    if std::env::var("BOND_BACKING_ENV_CHILD").is_ok() {
+        assert_eq!(
+            Network::Mainnet.params().bond_backing_activation_height,
+            1_065_240,
+            "mainnet must ignore DOLI_BOND_BACKING_ACTIVATION_HEIGHT"
+        );
+        assert_eq!(
+            Network::Devnet.params().bond_backing_activation_height,
+            5,
+            "control: devnet honors DOLI_BOND_BACKING_ACTIVATION_HEIGHT"
+        );
+        return;
+    }
+    let exe = std::env::current_exe().expect("test binary path");
+    let out = std::process::Command::new(exe)
+        .args([
+            "bond_backing_m1_tripwire::mainnet_gate_ignores_env_override",
+            "--exact",
+            "--nocapture",
+        ])
+        .env("BOND_BACKING_ENV_CHILD", "1")
+        .env("DOLI_BOND_BACKING_ACTIVATION_HEIGHT", "5")
+        .output()
+        .expect("spawn child test");
+    let text =
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "child failed:\n{text}");
+    assert!(text.contains("1 passed"), "child ran no test:\n{text}");
 }
 
 #[test]

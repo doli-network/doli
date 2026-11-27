@@ -311,14 +311,12 @@ impl NetworkParams {
                 // Paired kill-switch; u64::MAX = never disabled.
                 inc_i_171_vesting_penalty_disable_height: u64::MAX,
                 // Bond-backing gate: declared bond_count must be backed by locked
-                // value. PINNED 1_051_560 on mainnet (= 2921 * 360, an epoch
-                // boundary). Tip was 1_034_251 at 2026-11-26 09:58Z, so the pin
-                // sits ~17_300 blocks (~48 h at 10s slots) ahead and no stored
-                // block crosses it — it engages forward-only. The clamp changes
-                // the ProducerSet state root at that boundary, so every producer
-                // must run the release before this height. IMMUTABLE once
-                // crossed (INC-I-054).
-                bond_backing_activation_height: 1_051_560,
+                // value. PINNED 1_065_240 on mainnet (= 2959 * 360, an epoch
+                // boundary), chosen by the owner ahead of the tip; it engages
+                // forward-only. The correction changes the ProducerSet state root
+                // at that boundary, so every producer must run the release before
+                // this height. IMMUTABLE once crossed (INC-I-054).
+                bond_backing_activation_height: 1_065_240,
 
                 // INC-I-172 M2 maintainer trust-root derivation. Gates the
                 // one-shot genesis seed (F2), the canonical
