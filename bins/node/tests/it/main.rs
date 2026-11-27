@@ -28,6 +28,8 @@ mod b3_m2_slashed_registration_parity;
 mod b3_m3_residue_check_cleanup;
 mod bls_rotation_convergence;
 mod bls_rotation_convergence_child;
+mod bond_backing_census;
+mod bond_backing_install_restart;
 mod bond_backing_paths;
 mod bond_backing_paths_rig;
 mod bond_backing_readers;

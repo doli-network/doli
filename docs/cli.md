@@ -1851,6 +1851,9 @@ doli-node --network NETWORK --data-dir /path/to/data check-producer-set
 
 # List a STOPPED node's Exited producers that still own Bond UTXOs (read-only)
 doli-node --network NETWORK --data-dir /path/to/data exited-bond-census
+
+# List producer records not backed by their Bond UTXOs (read-only; separate binary; a checkpoint dir works)
+doli-bond-backing-census --network NETWORK --data-dir /path/to/data [--allowed-keys FILE]
 ```
 
 `--network` and `--data-dir` are global flags: they work before or after the subcommand
@@ -1904,6 +1907,32 @@ height=<h> exited_with_bonds=<n> bond_utxos=<m> total=<sum of all listed amounts
 
 - **Exit:** 0 when the census ran (also with no record). 1 on any error; a `LOCK` held by another
   process (a running node) is an error: no record is printed and the message names the lock.
+
+**`doli-bond-backing-census`** (a separate binary of the `doli-node` package, built by
+`cargo build --release -p doli-node` to `target/release/doli-bond-backing-census`; flags `--network`,
+`--data-dir`, and the optional `--allowed-keys FILE`). It probes the `state_db` `LOCK` the same way as
+`exited-bond-census` and opens `state_db` read-only with the RocksDB info log in a scratch dir under the
+temp dir, so `--data-dir` can be a stopped node's data dir or a `createCheckpoint` directory
+(`<data>/checkpoints/h<height>-<ts>/`). It writes nothing in the data directory. For every
+producer record it sums the Bond UTXOs owned by the record's bond owner and lists the record when
+the stored `bond_amount` differs from that sum, or the stored `bond_count` differs from the number
+of those UTXOs. `FILE` holds producer keys in hex, one per line; blank lines and `#` comments are
+skipped; any other line is an error.
+
+- **Output:** one line per listed record (sorted by key), then one summary line:
+
+```
+MISMATCH key=<hex> differs=bond_amount|bond_count|bond_amount,bond_count status=<s> bond_count=<n> bond_amount=<a> bond_outputs=<k> bond_value=<v> withdrawal_pending_count=<w> delegated_to=<hex|-> delegated_bonds=<d> received_delegations=<r> pending_updates=<p> allowed=yes|no
+height=<h> hash=<best hash hex> producers=<n> listed=<m> not_allowed=<k>
+```
+
+- **Exit:** 0 when no record is listed or every listed key is in `FILE`; 3 when a listed key is not
+  in `FILE`; 1 on any error (missing `state_db`, a held `LOCK`, a bad `FILE`), with no `MISMATCH` line;
+  2 on a bad command line (clap usage error).
+- A record with a queued update (`pending_updates` > 0, for example an AddBond or a withdrawal in the
+  current epoch) or a Slashed record whose bonds were burned is listed too; read the row before acting.
+  Use a checkpoint taken at an epoch-boundary height: the boundary block applies the queued updates,
+  so honest records with queued work match there and are not listed.
 
 ---
 
