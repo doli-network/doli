@@ -64,6 +64,8 @@ pub(super) struct WithdrawalParity {
     owned_live_bonds: HashMap<Hash, u32>,
     /// INC-I-171: independent of `active`, exactly as `addbond_ah` is.
     vesting: VestingGate,
+    /// Candidates the bond-backing policy refuses, with the reason.
+    backing_refused: HashMap<Hash, String>,
 }
 
 impl WithdrawalParity {
@@ -124,11 +126,34 @@ impl WithdrawalParity {
         }
     }
 
+    /// Bond-backing policy (same predicate as mempool admission), resolved
+    /// under the producer guard. The caller gates on the activation height.
+    pub(super) fn load_backing(
+        &mut self,
+        producers: &ProducerSet,
+        txs: &[Transaction],
+        activation: u64,
+    ) {
+        for tx in txs {
+            if let Err(reason) = mempool::bond_backing_policy::bond_backing_verdict_in(
+                producers,
+                tx,
+                self.height,
+                activation,
+            ) {
+                self.backing_refused.insert(tx.hash(), reason);
+            }
+        }
+    }
+
     /// `Err` means the assembled block would be rejected — the caller skips.
     ///
     /// One `resolve_withdrawal_inputs` pass feeds both arms (INV-VEST-008). The
     /// vesting arm runs whatever `active` says: its window is its own.
     pub(super) fn allow(&mut self, tx: &Transaction, utxo: &UtxoSet) -> Result<(), String> {
+        if let Some(reason) = self.backing_refused.get(&tx.hash()) {
+            return Err(reason.clone());
+        }
         if tx.tx_type == TxType::AddBond {
             return self.allow_add_bond(tx);
         }

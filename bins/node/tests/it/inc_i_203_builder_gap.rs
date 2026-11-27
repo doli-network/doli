@@ -611,6 +611,7 @@ fn allowance_with_is_not_the_addbond_expression() {
         bond_count: HELD,
         pending_addbond: 1,
         withdrawal_pending: 7,
+        delegated: 0,
     };
 
     let withdrawal_view = h.allowance_with(0, 0);

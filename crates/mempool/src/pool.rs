@@ -586,6 +586,15 @@ impl Mempool {
         // INC-I-203 M2: same verdict the builder applies (REQ-BOND-004).
         self.addbond_holdings_verdict(&tx, current_height)
             .map_err(MempoolError::InvalidTransaction)?;
+        if let Some(pk) = crate::bond_backing_policy::policy_producer(&tx) {
+            crate::bond_backing_policy::bond_backing_verdict(
+                &tx,
+                &self.producer_holdings.lookup(&pk),
+                current_height,
+                self.network.params().bond_backing_activation_height,
+            )
+            .map_err(MempoolError::InvalidTransaction)?;
+        }
 
         // Calculate fee by looking up inputs (also collects ancestor set for CPFP)
         let (total_input, ancestors) = self.calculate_inputs(&tx, utxo_set, current_height)?;

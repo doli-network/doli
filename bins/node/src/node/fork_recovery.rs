@@ -285,6 +285,7 @@ impl Node {
 
         // Step 1+2: decode-and-replace, or promote what the session already
         // staged. Both arms leave the durable 3-state installed.
+        self.refuse_unbacked_snapshot(&snapshot).await?;
         let staged = snapshot.utxo_staged.is_some();
         let (new_chain_state, new_producer_set) =
             match self.install_snapshot_prelude(&snapshot).await? {

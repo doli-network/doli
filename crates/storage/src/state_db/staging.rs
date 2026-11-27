@@ -19,6 +19,25 @@ impl StateDb {
         &[CF_UTXO, CF_UTXO_BY_PUBKEY, CF_PRODUCERS, CF_EXIT_HISTORY]
     }
 
+    /// Sum of Bond output amounts per owner address over the staged rows.
+    pub fn staged_bond_amounts_by_owner(&self) -> std::collections::HashMap<crypto::Hash, u64> {
+        let cf_stage = self.db.cf_handle(CF_UTXO_STAGING).unwrap();
+        let mut out = std::collections::HashMap::new();
+        for (_, v) in self
+            .db
+            .iterator_cf(cf_stage, rocksdb::IteratorMode::Start)
+            .flatten()
+        {
+            if let Ok(entry) = bincode::deserialize::<crate::UtxoEntry>(&v) {
+                if entry.output.output_type == doli_core::OutputType::Bond {
+                    let e = out.entry(entry.output.pubkey_hash).or_insert(0u64);
+                    *e = e.saturating_add(entry.output.amount);
+                }
+            }
+        }
+        out
+    }
+
     /// Append one verified chunk body to the staging family.
     ///
     /// `body` is canonical BODY bytes with no count header. A chunk boundary may

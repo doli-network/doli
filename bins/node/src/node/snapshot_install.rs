@@ -62,6 +62,51 @@ impl Node {
         outcome
     }
 
+    /// From the first deferred-flush height at or above
+    /// `bond_backing_activation_height`, refuse (as `Err`) a snapshot whose
+    /// producer set credits a record more bonds than it backs
+    /// (`ProducerSet::first_unbacked_record`). Runs before any install arm
+    /// writes; a staged transfer's rows are discarded.
+    pub(crate) async fn refuse_unbacked_snapshot(
+        &self,
+        snapshot: &network::VerifiedSnapshot,
+    ) -> Result<()> {
+        let ah = self.config.network.params().bond_backing_activation_height;
+        let epoch = self.config.network.blocks_per_reward_epoch().max(1);
+        let armed_from = if ah < epoch {
+            ah
+        } else {
+            ah.div_ceil(epoch).saturating_mul(epoch)
+        };
+        if snapshot.block_height < armed_from {
+            return Ok(());
+        }
+        let amounts = if snapshot.utxo_staged.is_some() {
+            Some(self.state_db.staged_bond_amounts_by_owner())
+        } else {
+            storage::producer::bond_amounts_by_owner(&snapshot.utxo_set)
+        };
+        let bad = amounts.and_then(|amounts| {
+            ProducerSet::from_snapshot_bytes(&snapshot.producer_set)
+                .ok()
+                .and_then(|ps| ps.first_unbacked_record(self.config.network.bond_unit(), &amounts))
+        });
+        let Some(key) = bad else {
+            return Ok(());
+        };
+        if snapshot.utxo_staged.is_some() {
+            if let Err(e) = self.state_db.clear_staged_utxos() {
+                warn!("[SNAP_SYNC] Failed to clear staging after a refused install: {e}");
+            }
+        }
+        self.sync_manager.write().await.snap_fallback_to_normal();
+        anyhow::bail!(
+            "[SNAP_SYNC] refusing snapshot at height {}: producer {} is credited more bonds than it backs",
+            snapshot.block_height,
+            key
+        )
+    }
+
     /// INC-I-289 K-2: at or above the fork-choice gate, with a finalized
     /// checkpoint, a snapshot is admitted only when its anchor provably descends
     /// from it. Unproven is refused (fail-closed); the caller falls back to

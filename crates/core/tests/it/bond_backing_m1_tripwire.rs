@@ -1,6 +1,8 @@
 //! Bond-backing fix — source tripwire + activation-height pins (mutant guard).
 //!
 //! OUTPUT CONTRACT: N/A — source-content tripwire + param-value asserts.
+//! INPUT PARTITIONS: source text present | absent per call site (live flush,
+//! rebuild flush, registration, add-bond); network = mainnet | devnet | testnet.
 //!
 //! Purpose: a mutant that deletes or weakens the bond-backing enforcement must
 //! turn a test RED. These assertions pin (a) that both consensus call sites and
@@ -54,12 +56,14 @@ fn both_flush_paths_run_the_clamp() {
     // ProducerSet diverges from a live one (INC-I-034 class of bug).
     let live = repo_file("bins/node/src/node/apply_block/state_update.rs");
     let rebuild = repo_file("bins/node/src/node/rewards.rs");
+    // Both paths call one shared helper, which owns the clamp call.
     assert!(
-        live.contains("clamp_bond_counts_to_locked"),
+        live.contains("clamp_bond_counts_to_locked")
+            && live.contains("apply_bond_backing_correction(&mut producers"),
         "live epoch-flush path must clamp bond_count to locked"
     );
     assert!(
-        rebuild.contains("clamp_bond_counts_to_locked"),
+        rebuild.contains("apply_bond_backing_correction(producers"),
         "rebuild/reorg epoch-flush path must clamp bond_count to locked"
     );
 }

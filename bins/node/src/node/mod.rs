@@ -550,6 +550,7 @@ impl Node {
                 .collect()
         } else {
             // Use epoch snapshot — deterministic across all nodes
+            let zeroed = self.zero_weight_outside_snapshot(&active_producers).await;
             active_producers
                 .into_iter()
                 .map(|pk| {
@@ -560,6 +561,9 @@ impl Node {
                         .get(&pubkey_hash)
                         .copied()
                         .unwrap_or(1);
+                    // From the bond-backing height, a key absent from the
+                    // snapshot whose record has weight 0 stays at weight 0.
+                    let count = if zeroed.contains(&pk) { 0 } else { count };
                     (pk, count)
                 })
                 .collect()

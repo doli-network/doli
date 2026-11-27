@@ -1535,6 +1535,13 @@ impl Node {
 
             // Process completed unbonding periods after each block
             producers.process_unbonding(height, UNBONDING_PERIOD);
+
+            // The correction that ties every path: after the flush and after
+            // unbonding at each flush height, exactly as live apply runs it.
+            // The call above is idempotent with it.
+            if is_epoch_0 || is_boundary {
+                self.apply_bond_backing_correction(producers, height);
+            }
         }
 
         // DO NOT apply remaining pending_updates here. If target_height doesn't

@@ -214,6 +214,11 @@ impl Node {
             wd_parity.load(&producers, &mempool_txs);
             drop(producers);
         }
+        let backing_ah = self.config.network.params().bond_backing_activation_height;
+        if height >= backing_ah {
+            let producers = self.producer_set.read().await;
+            wd_parity.load_backing(&producers, &mempool_txs, backing_ah);
+        }
         let slash_targets = self.slash_facts(None, height, &mempool_txs).await;
         {
             let deadline = Instant::now() + Duration::from_millis(self.params.slot_duration * 600); // 60% of slot

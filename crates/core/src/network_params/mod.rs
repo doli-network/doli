@@ -916,10 +916,15 @@ pub struct NetworkParams {
     /// `bond_count * bond_unit == sum(Bond outputs)` and an `AddBond` only if
     /// its declared `bond_count` equals both its Bond-output count and
     /// `sum(Bond outputs) / bond_unit` (checked arithmetic — see
-    /// `validation::bond_backing`), and (b) at every epoch-boundary flush each
-    /// producer's `bond_count` is clamped to `bond_amount / bond_unit`
-    /// (`ProducerSet::clamp_bond_counts_to_locked`), so weight that was never
-    /// locked stops earning rewards and slots. Below it: byte-identical.
+    /// `validation::bond_backing`), and (b) at EVERY epoch boundary (with or
+    /// without queued updates), on the live and the rebuild path, after the
+    /// flush and before the epoch bond snapshot, each record is lowered (never
+    /// raised) to `bond_amount / bond_unit` with no floor of 1, and its
+    /// delegation is cut on both sides to what it backs
+    /// (`ProducerSet::clamp_bond_counts_to_locked`). Node policy (mempool and
+    /// own builder, not consensus) refuses a RequestWithdrawal or DelegateBond
+    /// that takes delegated bonds; a snapshot install refuses an unbacked
+    /// producer set. Below it: byte-identical.
     /// Q1 YES (user-submittable Registration/AddBond), Q2 YES (epoch flush),
     /// Q3 NO (accept->reject + ProducerSet mutation) => own ACTIVATION HEIGHT
     /// REQUIRED, never bundled. Changes the ProducerSet state root at the first
