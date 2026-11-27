@@ -60,9 +60,9 @@ const C_TAG: u8 = 0xC1;
 const E_TAG: u8 = 0xE1;
 const D_TAG: u8 = 0xD1;
 const BOND_LOCK: u64 = 1_000_000;
-const FEE: u64 = 100_000;
+pub(super) const FEE: u64 = 100_000;
 const EPOCH: u64 = 4;
-const H: u64 = 40;
+pub(super) const H: u64 = 40;
 pub(super) const H_END: u64 = 42;
 pub(super) const A_DECLARED: u32 = 3000;
 const A_DELEGATES: u32 = 2000;
@@ -152,7 +152,7 @@ macro_rules! t {
 // ---------------------------------------------------------------- world
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Rec {
+pub(super) struct Rec {
     credited: Option<u32>,
     locked: u64,
     delegated: u32,
@@ -160,7 +160,7 @@ struct Rec {
     weight: u64,
 }
 
-struct Cap {
+pub(super) struct Cap {
     root: Hash,
     recs: Vec<Rec>,
     epoch: u64,
@@ -213,7 +213,7 @@ async fn cap(r: &Rig, keys: &[PublicKey]) -> Cap {
     }
 }
 
-fn line(c: &Cap) -> String {
+pub(super) fn line(c: &Cap) -> String {
     let r: Vec<String> = c
         .recs
         .iter()
@@ -235,7 +235,7 @@ fn line(c: &Cap) -> String {
 }
 
 /// Every credited bond, every delegated bond and every unit of weight is backed.
-fn unbacked(c: &Cap) -> Vec<String> {
+pub(super) fn unbacked(c: &Cap) -> Vec<String> {
     let mut bad = Vec::new();
     let locked: u64 = c.recs.iter().map(|r| r.locked).sum();
     for (r, n) in c.recs.iter().zip(["A", "B", "C", "D", "E"]) {
@@ -323,10 +323,10 @@ pub(super) struct World {
 }
 
 impl World {
-    async fn cap(&self) -> Cap {
+    pub(super) async fn cap(&self) -> Cap {
         cap(&self.r, &self.keys).await
     }
-    async fn mine(&mut self, txs: Vec<Transaction>) -> Result<(), String> {
+    pub(super) async fn mine(&mut self, txs: Vec<Transaction>) -> Result<(), String> {
         let block = self.r.next_block(txs, 0).await;
         self.r
             .apply(block.clone())
@@ -337,7 +337,7 @@ impl World {
         self.roots.push(root);
         Ok(())
     }
-    async fn to(&mut self, height: u64) {
+    pub(super) async fn to(&mut self, height: u64) {
         while self.r.best().await.0 < height {
             let h = self.r.best().await.0 + 1;
             self.mine(Vec::new())
@@ -388,7 +388,7 @@ fn delegation(from: &KeyPair, to: PublicKey, n: u32) -> Transaction {
     Transaction::new_delegate_bond(data)
 }
 
-async fn withdrawal(
+pub(super) async fn withdrawal(
     r: &Rig,
     k: &KeyPair,
     ops: &[Outpoint],
@@ -502,7 +502,7 @@ async fn build_with(dels: bool, wd: bool, trigger: bool, stop: u64) -> World {
 
 /// World to 42, then E registers 4/4 (after H) at 43, delegates 3 to B at 82,
 /// and the delegation is flushed before 121. Stops at 121.
-async fn build_e() -> (World, KeyPair) {
+pub(super) async fn build_e() -> (World, KeyPair) {
     let mut x = build(false, false, H_END).await;
     let e = kp(0x77);
     let unit = x.r.unit();
@@ -532,7 +532,7 @@ async fn e_withdraw_tx(x: &World, e: &KeyPair, lock_extra: u64) -> Transaction {
     withdrawal(&x.r, e, &ops, 3 * x.r.unit() - FEE, lock_extra).await
 }
 
-async fn received_from(r: &Rig, delegatee: &PublicKey, from: &PublicKey) -> u64 {
+pub(super) async fn received_from(r: &Rig, delegatee: &PublicKey, from: &PublicKey) -> u64 {
     let h = crypto::hash::hash(from.as_bytes());
     let ps = r.node.producer_set.read().await;
     ps.get_by_pubkey(delegatee)

@@ -23,7 +23,9 @@ impl ProducerSet {
     /// * `withdrawal_pending_count := min(.., bond_count)`;
     /// * `delegated_bonds := min(.., bond_count)`, and the delegatee's
     ///   `received_delegations` entry for this delegator is cut by the same
-    ///   amount (removed when it reaches 0).
+    ///   amount (removed when it reaches 0); a delegator cut to 0 also drops
+    ///   `delegated_to` and its whole delegatee entry, as revoke does, so the
+    ///   result does not depend on whether unbonding ran first.
     ///
     /// A record that reaches 0 stays in the set (weight 0). Records are visited
     /// in key order. Idempotent. Returns the number of records changed.
@@ -34,7 +36,7 @@ impl ProducerSet {
         let mut keys: Vec<Hash> = self.producers.keys().copied().collect();
         keys.sort();
         let mut adjusted = 0u64;
-        let mut cuts: Vec<(PublicKey, Hash, u32)> = Vec::new();
+        let mut cuts: Vec<(PublicKey, Hash, u32, bool)> = Vec::new();
         for key in &keys {
             let Some(info) = self.producers.get_mut(key) else {
                 continue;
@@ -58,8 +60,12 @@ impl ProducerSet {
             if info.delegated_bonds > info.bond_count {
                 let cut = info.delegated_bonds - info.bond_count;
                 info.delegated_bonds = info.bond_count;
+                let cleared = info.delegated_bonds == 0;
                 if let Some(delegatee) = info.delegated_to {
-                    cuts.push((delegatee, *key, cut));
+                    cuts.push((delegatee, *key, cut, cleared));
+                }
+                if cleared {
+                    info.delegated_to = None;
                 }
                 changed = true;
             }
@@ -67,7 +73,7 @@ impl ProducerSet {
                 adjusted += 1;
             }
         }
-        for (delegatee, delegator_hash, cut) in cuts {
+        for (delegatee, delegator_hash, cut, cleared) in cuts {
             let Some(target) = self.producers.get_mut(&crypto_hash(delegatee.as_bytes())) else {
                 continue;
             };
@@ -77,7 +83,7 @@ impl ProducerSet {
                 .position(|(h, _)| *h == delegator_hash)
             {
                 let left = target.received_delegations[pos].1.saturating_sub(cut);
-                if left == 0 {
+                if left == 0 || cleared {
                     target.received_delegations.remove(pos);
                 } else {
                     target.received_delegations[pos].1 = left;

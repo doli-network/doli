@@ -31,6 +31,7 @@ mod bls_rotation_convergence_child;
 mod bond_backing_paths;
 mod bond_backing_paths_rig;
 mod bond_backing_readers;
+mod bond_backing_readers_exit;
 mod bond_backing_readers_install;
 mod clock_hold;
 mod inc_i_178_m0_attestation_lock;

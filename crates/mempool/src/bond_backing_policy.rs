@@ -51,7 +51,10 @@ pub fn bond_backing_verdict(
                 .saturating_sub(h.withdrawal_pending),
         ),
     };
-    if asked > limit {
+    // A full exit takes every bond not already pending; block apply accepts it
+    // and queues a revoke of the delegation, so the policy admits it too.
+    let full_exit = tx.tx_type == TxType::RequestWithdrawal && asked == h.allowance();
+    if asked > limit && !full_exit {
         return Err(format!(
             "[BOND_BACKING_DELEGATED] {:?} at height={height} asks {asked} bonds but only \
              {limit} are held undelegated (bond_count={}, delegated={}, withdrawal_pending={})",

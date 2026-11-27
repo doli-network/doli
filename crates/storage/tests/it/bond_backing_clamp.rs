@@ -1,6 +1,6 @@
 //! Bond-backing clamp: storage-level contract of the epoch-boundary correction.
 //!
-//! covers: set_core.rs (ProducerSet::clamp_bond_counts_to_locked)
+//! covers: set_core.rs, set_backing.rs (ProducerSet::clamp_bond_counts_to_locked)
 //!
 // OUTPUT CONTRACT: fn ProducerSet::clamp_bond_counts_to_locked(&mut self, bond_unit: u64) -> u64  (set_core)
 //   O1: none (bond_unit is by value)
@@ -18,6 +18,8 @@
 //   P3 x O2 every honest record byte-identical -> clamp_leaves_honest_records_bit_identical
 //   P3 x O3 -> clamp_leaves_honest_records_bit_identical (adjusted == 1, only the over-declared one)
 // INPUT PARTITIONS: locked == 0 | 0 < locked < credited | locked == credited.
+// ORDER: P5 delegator cut to 0 while its delegatee completes unbonding at the same height
+//   P5 x O2 serialized set equal for clamp(unbond(S)) and clamp(unbond(clamp(S))) -> clamp_commutes_with_unbonding
 
 use crypto::{Hash, KeyPair, PublicKey};
 use storage::{ProducerInfo, ProducerSet};
@@ -204,4 +206,50 @@ fn bond_backing_clamp_leaves_honest_records_bit_identical() {
         "honest records are bit-identical after the clamp"
     );
     assert_eq!(w_after, w_before, "honest weights unchanged");
+}
+
+// H-5 (Must) — Decision: a failure means the rebuild order (correction before unbonding) and the live order (unbonding before correction) serialize different sets.
+#[test]
+fn bond_backing_clamp_commutes_with_unbonding() {
+    let period = doli_core::consensus::UNBONDING_PERIOD;
+    let exit_at = 1000u64;
+    let boundary = exit_at + period;
+    let mut s = ProducerSet::new();
+    let d = add(&mut s, 0x61, UNIT - 1, 3);
+    let k = add(&mut s, 0x62, UNIT, 1);
+    s.request_exit(&k, exit_at).expect("FIXTURE: K exits");
+    // A delegation left on K during its unbonding window (the state unbonding cleans).
+    let d_hash = crypto::hash::hash(d.as_bytes());
+    {
+        let di = s.get_by_pubkey_mut(&d).expect("D");
+        di.delegated_to = Some(k);
+        di.delegated_bonds = 2;
+    }
+    s.get_by_pubkey_mut(&k)
+        .expect("K")
+        .received_delegations
+        .push((d_hash, 2));
+
+    let mut live = s.clone();
+    live.process_unbonding(boundary, period);
+    live.clamp_bond_counts_to_locked(UNIT);
+
+    let mut rebuild = s.clone();
+    rebuild.clamp_bond_counts_to_locked(UNIT);
+    rebuild.process_unbonding(boundary, period);
+    rebuild.clamp_bond_counts_to_locked(UNIT);
+
+    let dl = live.get_by_pubkey(&d).expect("D").delegated_to;
+    let dr = rebuild.get_by_pubkey(&d).expect("D").delegated_to;
+    println!(
+        "BOND_BACKING_METRIC commute (live D.delegated_to, rebuild D.delegated_to)=({:?}, {:?})",
+        dl.is_some(),
+        dr.is_some()
+    );
+    assert!(
+        live.serialize_canonical() == rebuild.serialize_canonical(),
+        "correction and unbonding must commute: live D.delegated_to set={}, rebuild set={}",
+        dl.is_some(),
+        dr.is_some()
+    );
 }

@@ -85,10 +85,6 @@ pub fn build_registration_tx(spec: &RegistrationSpec) -> Result<Transaction, Str
 /// Unsigned AddBond with optional change.
 pub fn build_add_bond_tx(spec: &AddBondSpec) -> Transaction {
     let amount = spec.bond_unit.saturating_mul(u64::from(spec.count));
-    // Defense-in-depth (bond-backing): the locked amount is `count * bond_unit`
-    // by construction; assert it so a future edit that breaks the relation
-    // trips in debug/test before it can build a tx the consensus rule rejects.
-    debug_assert_eq!(amount, spec.bond_unit.saturating_mul(u64::from(spec.count)));
     let mut tx = Transaction::new_add_bond(
         inputs_of(&spec.inputs),
         spec.producer,
@@ -96,6 +92,13 @@ pub fn build_add_bond_tx(spec: &AddBondSpec) -> Transaction {
         amount,
         spec.lock_until,
     );
+    // The built tx must carry `count` Bond outputs locking `count * bond_unit`.
+    let bonds = tx
+        .outputs
+        .iter()
+        .filter(|o| matches!(o.output_type, doli_core::transaction::OutputType::Bond));
+    debug_assert_eq!(bonds.clone().count(), spec.count as usize);
+    debug_assert_eq!(bonds.fold(0u64, |a, o| a.saturating_add(o.amount)), amount);
     push_change(&mut tx, spec.change, spec.change_to);
     tx
 }
