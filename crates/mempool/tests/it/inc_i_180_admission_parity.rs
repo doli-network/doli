@@ -250,6 +250,7 @@ fn case(kind: Kind) -> Case {
         bond_count: HELD,
         pending_addbond: 0,
         withdrawal_pending: 0,
+        delegated: 0,
     };
     let mut holdings = vec![(pk, held)];
 

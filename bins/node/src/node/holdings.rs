@@ -34,6 +34,7 @@ pub fn holdings_of_every_producer(set: &ProducerSet) -> Vec<(PublicKey, Producer
                     bond_count: info.bond_count,
                     pending_addbond: queued_bonds.get(&info.public_key).copied().unwrap_or(0),
                     withdrawal_pending: info.withdrawal_pending_count,
+                    delegated: info.delegated_bonds,
                 },
             )
         })

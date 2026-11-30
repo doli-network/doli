@@ -910,6 +910,28 @@ pub struct NetworkParams {
     /// make the rule permanently unreachable.
     pub inc_i_171_vesting_penalty_disable_height: u64,
 
+    /// Bond-backing gate: a declared `bond_count` must be backed by locked value.
+    ///
+    /// At and above it (a) a `Registration` is valid only if
+    /// `bond_count * bond_unit == sum(Bond outputs)` and an `AddBond` only if
+    /// its declared `bond_count` equals both its Bond-output count and
+    /// `sum(Bond outputs) / bond_unit` (checked arithmetic — see
+    /// `validation::bond_backing`), and (b) at EVERY epoch boundary (with or
+    /// without queued updates), on the live and the rebuild path, after the
+    /// flush and before the epoch bond snapshot, each record is lowered (never
+    /// raised) to `bond_amount / bond_unit` with no floor of 1, and its
+    /// delegation is cut on both sides to what it backs
+    /// (`ProducerSet::clamp_bond_counts_to_locked`). Node policy (mempool and
+    /// own builder, not consensus) refuses a RequestWithdrawal or DelegateBond
+    /// that takes delegated bonds; a snapshot install refuses an unbacked
+    /// producer set. Below it: byte-identical.
+    /// Q1 YES (user-submittable Registration/AddBond), Q2 YES (epoch flush),
+    /// Q3 NO (accept->reject + ProducerSet mutation) => own ACTIVATION HEIGHT
+    /// REQUIRED, never bundled. Changes the ProducerSet state root at the first
+    /// boundary >= the gate => every producer must upgrade before it. Mainnet
+    /// IMMUTABILITY (INC-I-054): once crossed, never move.
+    pub bond_backing_activation_height: u64,
+
     /// How many registered producers must exist before the maintainer trust root
     /// is seeded at all (INC-I-172 M2 review F3).
     ///

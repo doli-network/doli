@@ -204,12 +204,35 @@ impl Node {
                         0
                     };
                     producers.apply_pending_updates_with_cap(cap);
+                    // Bond-backing state migration (height-gated). Idempotent,
+                    // so running it on every boundary >= the gate converges
+                    // every node to the same ProducerSet. Closes the exploit
+                    // for producers that over-declared BELOW the gate: their
+                    // bond_count is trimmed to the collateral they actually
+                    // locked, so they stop drawing slots and rewards for unbonded
+                    // weight. A correctly-backed producer is never touched.
+                    if height >= params.bond_backing_activation_height {
+                        let adjusted =
+                            producers.clamp_bond_counts_to_locked(self.config.network.bond_unit());
+                        if adjusted > 0 {
+                            info!(
+                                "[BOND_BACKING] clamped {} over-declared producer(s) to locked bond_count at height {}",
+                                adjusted, height
+                            );
+                        }
+                    }
                     crate::metrics::BLS_ROTATIONS_APPLIED.inc_by(rotations);
                     needs_full_producer_write = true; // Many producers may have changed
                     info!(
                         "Applied {} deferred producer updates at height {} (epoch_0={}, boundary={}, delegation_cap={})",
                         count, height, is_epoch_0, is_boundary, cap
                     );
+                }
+                // Must stay outside the pending-updates guard: the rebuild path
+                // runs it at every such height (rewards.rs), and disk must match.
+                // The call inside the guard above is idempotent with it.
+                if self.apply_bond_backing_correction(&mut producers, height) > 0 {
+                    needs_full_producer_write = true;
                 }
             }
         }
@@ -219,5 +242,67 @@ impl Node {
         self.maybe_bootstrap_maintainer_set(height).await;
 
         needs_full_producer_write
+    }
+
+    /// Bond-backing correction, shared by the live apply path and the rebuild
+    /// path. The caller invokes it at each deferred-flush height (every block in
+    /// epoch 0, then each epoch boundary), after the flush and after
+    /// `process_unbonding`. No-op below `bond_backing_activation_height`.
+    /// Returns the number of records changed.
+    pub(crate) fn apply_bond_backing_correction(
+        &self,
+        producers: &mut ProducerSet,
+        height: u64,
+    ) -> u64 {
+        if height < self.config.network.params().bond_backing_activation_height {
+            return 0;
+        }
+        let adjusted = producers.clamp_bond_counts_to_locked(self.config.network.bond_unit());
+        if adjusted > 0 {
+            info!(
+                "[BOND_BACKING] lowered {} record(s) to their backed bond count at height {}",
+                adjusted, height
+            );
+        }
+        adjusted
+    }
+
+    /// Keys in `pks` that are absent from the epoch bond snapshot and whose
+    /// record has selection weight 0. Empty unless the snapshot was built at a
+    /// boundary at or above `bond_backing_activation_height`, so the default
+    /// weight 1 for a key missing from the snapshot is kept below the gate.
+    pub(crate) async fn zero_weight_outside_snapshot(
+        &self,
+        pks: &[PublicKey],
+    ) -> std::collections::HashSet<PublicKey> {
+        let params = self.config.network.params();
+        let boundary = self
+            .epoch_state
+            .epoch
+            .saturating_mul(self.config.network.blocks_per_reward_epoch());
+        let mut out = std::collections::HashSet::new();
+        if boundary < params.bond_backing_activation_height {
+            return out;
+        }
+        let missing: Vec<&PublicKey> = pks
+            .iter()
+            .filter(|pk| {
+                let h = hash_with_domain(ADDRESS_DOMAIN, pk.as_bytes());
+                !self.epoch_state.bond_snapshot.contains_key(&h)
+            })
+            .collect();
+        if missing.is_empty() {
+            return out;
+        }
+        let producers = self.producer_set.read().await;
+        for pk in missing {
+            let zero = producers.get_by_pubkey(pk).is_some_and(|p| {
+                p.selection_weight_at(boundary, params.security_audit_activation_height) == 0
+            });
+            if zero {
+                out.insert(*pk);
+            }
+        }
+        out
     }
 }

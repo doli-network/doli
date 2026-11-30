@@ -20,6 +20,9 @@ pub struct ProducerHoldings {
     pub pending_addbond: u32,
     /// Bonds already committed to a withdrawal (`withdrawal_pending_count`).
     pub withdrawal_pending: u32,
+    /// Bonds delegated away (`delegated_bonds`); read only by the
+    /// bond-backing policy, never by the allowance.
+    pub delegated: u32,
 }
 
 impl ProducerHoldings {
@@ -111,6 +114,7 @@ pub fn of_producer_set(set: &ProducerSet, pk: &PublicKey) -> HoldingsLookup {
             bond_count: info.bond_count,
             pending_addbond: set.pending_addbond_count(pk),
             withdrawal_pending: info.withdrawal_pending_count,
+            delegated: info.delegated_bonds,
         }),
         None => HoldingsLookup::Unregistered {
             pending_addbond: set.pending_addbond_count(pk),

@@ -1523,10 +1523,25 @@ impl Node {
                     0
                 };
                 producers.apply_pending_updates_with_cap(cap);
+                // Bond-backing state migration (height-gated) — MUST mirror the
+                // live apply path (apply_block/state_update.rs) exactly, or a
+                // rebuilt/reorged ProducerSet would diverge from a live one.
+                // Idempotent and downward-only; see
+                // `ProducerSet::clamp_bond_counts_to_locked`.
+                if height >= params.bond_backing_activation_height {
+                    producers.clamp_bond_counts_to_locked(self.config.network.bond_unit());
+                }
             }
 
             // Process completed unbonding periods after each block
             producers.process_unbonding(height, UNBONDING_PERIOD);
+
+            // The correction that ties every path: after the flush and after
+            // unbonding at each flush height, exactly as live apply runs it.
+            // The call above is idempotent with it.
+            if is_epoch_0 || is_boundary {
+                self.apply_bond_backing_correction(producers, height);
+            }
         }
 
         // DO NOT apply remaining pending_updates here. If target_height doesn't

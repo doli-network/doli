@@ -149,6 +149,7 @@ fn case(network: Network, bond_count: u32, requested: u32, tag: u8) -> Case {
             bond_count,
             pending_addbond: 0,
             withdrawal_pending: 0,
+            delegated: 0,
         },
     )]));
 

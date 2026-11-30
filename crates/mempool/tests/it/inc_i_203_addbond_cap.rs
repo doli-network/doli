@@ -134,6 +134,7 @@ fn found(bond_count: u32, pending_addbond: u32) -> HoldingsLookup {
         bond_count,
         pending_addbond,
         withdrawal_pending: 0,
+        delegated: 0,
     })
 }
 

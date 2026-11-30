@@ -27,6 +27,7 @@ mod constants;
 mod info;
 mod rotation;
 mod seniority;
+mod set_backing;
 mod set_core;
 mod set_delegation;
 mod set_governance;
@@ -66,6 +67,7 @@ pub use seniority::{
     producer_weight_precise_for_network, total_weight, total_weight_for_network,
     weighted_veto_threshold, weighted_veto_threshold_for_network,
 };
+pub use set_backing::bond_amounts_by_owner;
 pub use types::{
     ActivityStatus, PendingProducerUpdate, ProducerInfo, ProducerSet, ProducerStatus,
     StoredBondEntry,
