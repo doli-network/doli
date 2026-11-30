@@ -71,16 +71,16 @@ fn both_flush_paths_run_the_clamp() {
 #[test]
 fn mainnet_gate_is_pinned_and_immutable() {
     // IMMUTABLE once crossed (INC-I-054): this value must never move once the
-    // chain passes it. Chosen as an epoch boundary (2959 * 360). An env
+    // chain passes it. Chosen as an epoch boundary (2977 * 360). An env
     // override never changes it on mainnet (`mainnet_gate_ignores_env_override`).
     let p = Network::Mainnet.params();
     assert_eq!(
-        p.bond_backing_activation_height, 1_065_240,
+        p.bond_backing_activation_height, 1_071_720,
         "mainnet bond_backing_activation_height pin changed — if the chain has \
          not yet crossed it this is a deliberate re-pin; if it has, this is a \
          forbidden move of consensus history"
     );
-    assert_eq!(1_065_240 % 360, 0, "gate must land on an epoch boundary");
+    assert_eq!(1_071_720 % 360, 0, "gate must land on an epoch boundary");
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn mainnet_gate_ignores_env_override() {
     if std::env::var("BOND_BACKING_ENV_CHILD").is_ok() {
         assert_eq!(
             Network::Mainnet.params().bond_backing_activation_height,
-            1_065_240,
+            1_071_720,
             "mainnet must ignore DOLI_BOND_BACKING_ACTIVATION_HEIGHT"
         );
         assert_eq!(
@@ -141,7 +141,7 @@ fn pin_comment_names_no_incident() {
         .find("// Bond-backing gate: declared bond_count")
         .expect("pin comment present");
     let end = src[start..]
-        .find("bond_backing_activation_height: 1_065_240,")
+        .find("bond_backing_activation_height: 1_071_720,")
         .expect("pin value present")
         + start;
     let block = &src[start..end];
